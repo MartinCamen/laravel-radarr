@@ -2,6 +2,10 @@
 
 Laravel integration for the [Radarr PHP SDK](https://github.com/martincamen/radarr-php), providing a seamless experience for interacting with Radarr using unified domain models from [php-arr-core](https://github.com/martincamen/php-arr-core).
 
+> [!IMPORTANT]
+> This project is still being developed and breaking changes might occur even between patch versions.
+>
+> The aim is to follow semantic versioning as soon as possible.
 
 ## Ecosystem
 
