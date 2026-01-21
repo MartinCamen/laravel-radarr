@@ -2,8 +2,17 @@
 
 Laravel integration for the [Radarr PHP SDK](https://github.com/martincamen/radarr-php), providing a seamless experience for interacting with Radarr using unified domain models from [php-arr-core](https://github.com/martincamen/php-arr-core).
 
-Also available:
-- [Laravel Sonarr integration](https://github.com/martincamen/laravel-sonarr)
+
+## Ecosystem
+
+| Package                                                                 | Description                        |
+|-------------------------------------------------------------------------|------------------------------------|
+| [radarr-php](https://github.com/martincamen/radarr-php)                 | PHP SDK for Radarr                 |
+| [sonarr-php](https://github.com/martincamen/sonarr-php)                 | PHP SDK for Sonarr                 |
+| [jellyseerr-php](https://github.com/martincamen/jellyseerr-php)         | PHP SDK for Jellyseerr             |
+| [laravel-radarr](https://github.com/martincamen/laravel-radarr)         | Laravel integration for Radarr     |
+| [laravel-sonarr](https://github.com/martincamen/laravel-sonarr)         | Laravel integration for Sonarr     |
+| [laravel-jellyseerr](https://github.com/martincamen/laravel-jellyseerr) | Laravel integration for Jellyseerr |
 
 ## Features
 
@@ -60,22 +69,22 @@ RADARR_URL_BASE=
 
 ### Using the Facade
 
-The `Radarr` facade provides access to the SDK client, returning canonical domain models from `php-arr-core`:
+The `Radarr` facade provides access to the SDK client via an action-based API:
 
 ```php
 use MartinCamen\LaravelRadarr\Facades\Radarr;
 
 // Get all active downloads
-$downloads = Radarr::downloads();
+$downloads = Radarr::downloads()->all();
 
 // Get all movies
-$movies = Radarr::movies();
+$movies = Radarr::movies()->all();
 
 // Get a specific movie by ID
-$movie = Radarr::movie(1);
+$movie = Radarr::movies()->find(1);
 
 // Get system information
-$status = Radarr::systemSummary();
+$status = Radarr::system()->status();
 ```
 
 ### Dependency Injection
@@ -83,7 +92,7 @@ $status = Radarr::systemSummary();
 You can also inject `Radarr` directly:
 
 ```php
-use MartinCamen\LaravelRadarr\Facades\Radarr;
+use MartinCamen\Radarr\Radarr;
 
 class MovieController
 {
@@ -91,183 +100,135 @@ class MovieController
 
     public function index()
     {
-        return view('movies.index', ['movies' => $this->radarr->movies()]);
+        return view('movies.index', ['movies' => $this->radarr->movies()->all()]);
     }
 }
 ```
 
 ## Working with Downloads
 
-The `downloads()` method returns a `DownloadItemCollection` containing all active downloads:
+The `downloads()->all()` method returns a `DownloadPage` containing all active downloads:
 
 ```php
 use MartinCamen\LaravelRadarr\Facades\Radarr;
-use MartinCamen\ArrCore\Domain\Download\DownloadItemCollection;
+use MartinCamen\Radarr\Data\Responses\DownloadPage;
 
-/** @var DownloadItemCollection $downloads */
-$downloads = Radarr::downloads();
+/** @var DownloadPage $downloadPage */
+$downloadPage = Radarr::downloads()->all();
 
 // Check if there are any downloads
-if ($downloads->isEmpty()) {
-    echo 'No active downloads';
+echo "Active downloads: {$downloadPage->totalRecords}";
+
+// Iterate over downloads
+foreach ($downloadPage as $download) {
+    echo $download->title;
+    echo $download->status->value;
+    echo $download->sizeleft;
 }
 
-// Get the count
-echo "Active downloads: {$downloads->count()}";
+// Get a specific download
+$download = Radarr::downloads()->find(1);
 
-// Filter by status
-$activeDownloads = $downloads->active();
-$completedDownloads = $downloads->completed();
-$failedDownloads = $downloads->failed();
+// Get download status summary
+$status = Radarr::downloads()->status();
+echo "Total: {$status->totalCount}";
+echo "Unknown: {$status->unknownCount}";
 
-// Get downloads with errors
-$withErrors = $downloads->withErrors();
+// Delete a download
+Radarr::downloads()->delete(1);
 
-// Sort by priority (errors first, then active, then waiting)
-$sorted = $downloads->sortByPriority();
-
-// Get total size and progress
-$totalSize = $downloads->totalSize();
-$remaining = $downloads->totalRemaining();
-$progress = $downloads->totalProgress();
-
-echo "Overall progress: {$progress->percentage()}%";
+// Bulk delete downloads
+Radarr::downloads()->bulkDelete([1, 2, 3]);
 ```
 
 ## Working with Movies
 
-The `movies()` method returns an array of `Movie` domain objects:
+The `movies()->all()` method returns a `MovieCollection`:
 
 ```php
 use MartinCamen\LaravelRadarr\Facades\Radarr;
-use MartinCamen\ArrCore\Domain\Media\Movie;
+use MartinCamen\Radarr\Data\Responses\Movie;
+use MartinCamen\Radarr\Data\Responses\MovieCollection;
 
 // Get all movies
-/** @var Movie[] $movies */
-$movies = Radarr::movies();
+/** @var MovieCollection $movies */
+$movies = Radarr::movies()->all();
 
 foreach ($movies as $movie) {
     echo "{$movie->title} ({$movie->year})";
-
-    // Check movie status
-    if ($movie->isReleased()) {
-        echo ' - Released';
-    }
-
-    // Check if downloadable
-    if ($movie->isDownloadable()) {
-        echo ' - Missing, ready to download';
-    }
-
-    // Access metadata
-    echo "Size on disk: {$movie->sizeOnDisk?->formatted()}";
-    echo "IMDb: {$movie->imdbUrl()}";
-    echo "TMDb: {$movie->tmdbUrl()}";
+    echo $movie->status->value;
+    echo $movie->monitored ? 'Monitored' : 'Not monitored';
 }
 
-// Get a specific movie
-$movie = Radarr::movie(1);
-
+// Get a specific movie by ID
+$movie = Radarr::movies()->find(1);
 echo $movie->title;
+
+// Search for movies
+$results = Radarr::movies()->search('Inception');
+
+// Search by external IDs
+$movie = Radarr::movies()->searchByTmdb(27205);
+$movie = Radarr::movies()->searchByImdb('tt1375666');
+
+// Add a new movie
+$movie = Radarr::movies()->add([
+    'title'            => 'Inception',
+    'tmdbId'           => 27205,
+    'qualityProfileId' => 1,
+    'rootFolderPath'   => '/movies/',
+]);
+
+// Update a movie
+$movie = Radarr::movies()->update(1, ['monitored' => false]);
+
+// Delete a movie
+Radarr::movies()->delete(1);
 ```
 
-## System information
+## System
 
 ```php
 use MartinCamen\LaravelRadarr\Facades\Radarr;
 
-// Get system status information
-$system = Radarr::system()->status();
+// Get system status
+$status = Radarr::system()->status();
+echo $status->version;
+echo $status->osName;
 
-echo $system->version;
-
-// Get system health information
+// Get system health
 $health = Radarr::system()->health();
-
 foreach ($health->warnings() as $warning) {
     echo $warning->type . ': ' . $warning->message;
 }
 
 // Get disk space information
 $diskSpace = Radarr::system()->diskSpace();
+foreach ($diskSpace as $disk) {
+    echo $disk->path . ': ' . $disk->freeSpace;
+}
 
-echo $diskSpace->totalFreeSpace();
-
-// Get system tasks information
-Radarr::system()->tasks();
-Radarr::system()->task(id: 1);
+// Get system tasks
+$tasks = Radarr::system()->tasks();
+$task = Radarr::system()->task(1);
 
 // Get available backups
-Radarr::system()->backups();
+$backups = Radarr::system()->backups();
 ```
 
-## System summary
+## Response Types
 
-The `systemSummary()` method returns a `SystemSummary` object with combined status information and health information:
+All responses use typed DTOs from the SDK:
 
-```php
-use MartinCamen\LaravelRadarr\Facades\Radarr;
-
-$status = Radarr::systemSummary();
-
-echo "Radarr Version: {$status->version}";
-echo "Branch: {$status->branch}";
-echo "Runtime: {$status->runtimeVersion}";
-echo "OS: {$status->osName}";
-
-// Check system health
-if ($status->isHealthy) {
-    echo 'System is healthy';
-} else {
-    echo "System has {$status->issueCount()} issues:";
-
-    foreach ($status->healthIssues as $issue) {
-        echo "- [{$issue->type->value}] {$issue->message}";
-    }
-}
-
-// Get uptime
-echo "Uptime: {$status->uptime()}";
-```
-
-## Domain Models
-
-All responses use canonical domain models from `php-arr-core`, providing a unified interface across all *arr services:
-
-| Model                    | Description                                       |
-|--------------------------|---------------------------------------------------|
-| `DownloadItemCollection` | Collection of active downloads                    |
-| `DownloadItem`           | Individual download with status, progress, size   |
-| `Movie`                  | Movie with metadata, status, and file information |
-| `SystemSummary`          | System summary (status & health issues)           |
-| `HealthIssue`            | Individual health check issue                     |
-
-### Value Objects
-
-The domain models use strongly-typed value objects:
-
-```php
-use MartinCamen\LaravelRadarr\Facades\Radarr;
-
-$downloads = Radarr::downloads();
-
-foreach ($downloads as $download) {
-    // FileSize value object
-    $size = $download->size;
-    echo $size->bytes();        // Raw bytes
-    echo $size->formatted();    // "1.5 GB"
-
-    // Progress value object
-    $progress = $download->progress;
-    echo $progress->value();       // 0.75
-    echo $progress->percentage();  // 75.0
-    echo $progress->formatted();   // "75%"
-
-    // Duration value object
-    $eta = $download->estimatedTime;
-    echo $eta?->formatted();  // "2h 15m"
-}
-```
+| Type | Description |
+|------|-------------|
+| `MovieCollection` | Collection of movies |
+| `Movie` | Individual movie with metadata |
+| `DownloadPage` | Paginated downloads |
+| `Download` | Individual download item |
+| `SystemStatus` | System status information |
+| `HealthCheckCollection` | Collection of health checks |
+| `DiskSpaceCollection` | Collection of disk space info |
 
 ## Testing
 
@@ -293,15 +254,15 @@ class MovieTest extends TestCase
         $response->assertOk();
     }
 
-    public function testGetsSpecificMovie(): void
+    public function testGetsAllMovies(): void
     {
         $fake = Radarr::fake();
 
-        // Make request that calls movie(5)
-        $this->get('/movies/5');
+        // Make request that calls movies()->all()
+        $this->get('/movies');
 
-        // Assert called with specific parameters
-        $fake->assertCalledWith('movie', ['id' => 5]);
+        // Assert called
+        $fake->assertCalled('movies');
     }
 
     public function testNothingWasCalled(): void
@@ -401,34 +362,27 @@ $calls = $fake->getCalls();
 
 ```php
 use MartinCamen\LaravelRadarr\Facades\Radarr;
-use MartinCamen\ArrCore\Domain\Media\Movie;
 
 class DashboardController extends Controller
 {
     public function index()
     {
         // Get system status
-        $status = Radarr::systemSummary();
+        $status = Radarr::system()->status();
+        $health = Radarr::system()->health();
 
         // Get active downloads
-        $downloads = Radarr::downloads();
+        $downloads = Radarr::downloads()->all();
 
         // Get all movies
-        $movies = Radarr::movies();
-
-        // Filter movies for display
-        $missingMovies = array_filter(
-            $movies,
-            fn(Movie $movie) => $movie->isDownloadable(),
-        );
+        $movies = Radarr::movies()->all();
 
         return view('dashboard', [
-            'status'        => $status,
-            'downloads'     => $downloads->sortByPriority(),
-            'downloadCount' => $downloads->count(),
+            'version'       => $status->version,
+            'isHealthy'     => $health->isEmpty(),
+            'downloads'     => $downloads,
+            'downloadCount' => $downloads->totalRecords,
             'movieCount'    => count($movies),
-            'missingCount'  => count($missingMovies),
-            'missingMovies' => array_slice($missingMovies, 0, 10),
         ]);
     }
 }
@@ -438,14 +392,12 @@ class DashboardController extends Controller
 
 ```php
 use MartinCamen\LaravelRadarr\Facades\Radarr;
-use MartinCamen\Radarr\Exceptions\{
-    AuthenticationException,
-    ConnectionException,
-    NotFoundException,
-};
+use MartinCamen\ArrCore\Exceptions\AuthenticationException;
+use MartinCamen\ArrCore\Exceptions\ConnectionException;
+use MartinCamen\ArrCore\Exceptions\NotFoundException;
 
 try {
-    $movie = Radarr::movie(999);
+    $movie = Radarr::movies()->find(999);
 } catch (AuthenticationException $e) {
     // Invalid API key
     return back()->with('error', 'Invalid Radarr API key');
